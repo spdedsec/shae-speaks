@@ -49,9 +49,11 @@ fi
 DEV_PID=""
 cleanup() {
   local exit_code=$?
+  trap - EXIT INT TERM
   if [[ -n "$DEV_PID" ]] && kill -0 "$DEV_PID" 2>/dev/null; then
     echo ""
     echo "Stopping local Shae Speaks dev server (PID $DEV_PID)..."
+    pkill -TERM -P "$DEV_PID" 2>/dev/null || true
     kill "$DEV_PID" 2>/dev/null || true
     wait "$DEV_PID" 2>/dev/null || true
   fi
@@ -70,7 +72,7 @@ for _ in $(seq 1 30); do
     echo "Error: local dev server exited prematurely." >&2
     exit 1
   fi
-  if node -e "fetch('http://127.0.0.1:${PORT}/healthz').then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})" 2>/dev/null; then
+  if PORT="$PORT" node -e 'const port = process.env.PORT; fetch("http://127.0.0.1:" + port + "/healthz").then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})' 2>/dev/null; then
     ready=1
     break
   fi

@@ -53,11 +53,14 @@ services:
       - shae_internal
 
   coturn:
-    image: coturn/coturn:latest
+    image: coturn/coturn:4.6.2-alpine
     container_name: shae-coturn
     restart: unless-stopped
+    user: "0:0"
     depends_on:
       - caddy
+    environment:
+      TURN_DOMAIN: ${TURN_DOMAIN:-turn.example.com}
     # Host networking is strongly recommended on Linux VPS hosts for Coturn:
     # - Avoids creating ~850 Docker userland proxy NAT rules for UDP 49152-50000
     # - Avoids double-NAT issues on peer-reflexive / relay ICE candidates
@@ -77,14 +80,16 @@ services:
     #   - shae_internal
     volumes:
       - ./infrastructure/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./infrastructure/coturn-entrypoint.sh:/usr/local/bin/coturn-entrypoint.sh:ro
       - caddy_data:/certs:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/coturn-entrypoint.sh"]
     command:
       - -c
       - /etc/coturn/turnserver.conf
       - --realm=${TURN_DOMAIN:-turn.example.com}
-      - --static-auth-secret=${TURN_SECRET:-change-me-in-env}
-      - --cert=/certs/caddy/certificates/acme-v02.api.letsencrypt.org-directory/${TURN_DOMAIN:-turn.example.com}/${TURN_DOMAIN:-turn.example.com}.crt
-      - --pkey=/certs/caddy/certificates/acme-v02.api.letsencrypt.org-directory/${TURN_DOMAIN:-turn.example.com}/${TURN_DOMAIN:-turn.example.com}.key
+      - --static-auth-secret=${TURN_SECRET:?TURN_SECRET must be set in .env}
+      - --cert=/run/coturn-certs/${TURN_DOMAIN:-turn.example.com}.crt
+      - --pkey=/run/coturn-certs/${TURN_DOMAIN:-turn.example.com}.key
 
 networks:
   shae_internal:

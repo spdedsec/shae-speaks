@@ -10,7 +10,7 @@ services:
     name: shae-speaks
     runtime: node
     plan: starter
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: node apps/server/dist/index.js
     healthCheckPath: /healthz
     autoDeploy: true

@@ -49,7 +49,7 @@ for attempt in $(seq 1 30); do
       break
     fi
   elif command -v node >/dev/null 2>&1; then
-    if node -e "fetch('${HEALTH_URL}').then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})" 2>/dev/null; then
+    if PORT="$PORT" node -e 'const port = process.env.PORT; fetch("http://127.0.0.1:" + port + "/healthz").then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})' 2>/dev/null; then
       healthy=1
       break
     fi

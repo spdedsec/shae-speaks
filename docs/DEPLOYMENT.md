@@ -126,9 +126,8 @@ sudo ufw enable
    `deploy-vps.sh` validates `.env` and `TURN_SECRET`, builds and starts `shae-speaks`, `caddy`, and `coturn`, and polls `http://127.0.0.1:3000/healthz`.
 
 5. **First-Boot Coturn TLS Cert Check**:
-   Caddy provisions the Let's Encrypt certificate for `$TURN_DOMAIN` on first startup and writes it into the shared `caddy_data` volume. If Coturn started a few seconds before Caddy finished the ACME challenge, restart Coturn once:
+   Caddy provisions the Let's Encrypt certificate for `$TURN_DOMAIN` on first startup and writes it into the shared `caddy_data` volume. `infrastructure/coturn-entrypoint.sh` automatically waits up to 60 seconds for those certificates, copies them to `/run/coturn-certs` readable by `nobody`, and drops privileges before starting `turnserver`. If ACME issuance takes longer than 60 seconds, Coturn will automatically retry via `restart: unless-stopped`, or you can inspect its logs:
    ```bash
-   docker compose restart coturn
    docker compose logs --tail=50 coturn
    ```
 
@@ -178,16 +177,18 @@ PaaS platforms only expose HTTP/HTTPS (`80`/`443`), so they **cannot** run Cotur
 
 ### Fly.io (`fly.toml`)
 ```bash
-fly launch --no-deploy
+fly launch --no-deploy --ha=false
 fly secrets set TURN_URL="turn:..." TURN_USER="..." TURN_PASS="..."
 fly deploy
 ```
+> **Important (Single Instance Required):** Always launch with `--ha=false` (or run `fly scale count 1`). `RoomManager` stores active rooms in memory, so `POST /api/rooms` and `/ws` WebSocket signaling connections must hit the exact same single instance.
+
 `fly.toml` keeps `min_machines_running = 1` and `auto_stop_machines = "off"` so active rooms and WebSocket signaling connections are never dropped mid-call.
 
 ### Render (`render.yaml`)
 1. Connect the repository as a **Blueprint** in the Render Dashboard (`render.yaml`).
 2. Set `TURN_HOST` + `TURN_SECRET` (or `TURN_URL` + `TURN_USER` + `TURN_PASS`) in the Render service environment settings.
-3. Render automatically runs `npm ci && npm run build`, starts `node apps/server/dist/index.js`, and monitors `/healthz`.
+3. Render automatically runs `npm ci --include=dev && npm run build`, starts `node apps/server/dist/index.js`, and monitors `/healthz`.
 
 ---
 

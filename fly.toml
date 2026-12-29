@@ -2,7 +2,7 @@
 # Shae Speaks - Fly.io Deployment Configuration
 # =============================================================================
 # Deploy with:
-#   fly launch --no-deploy
+#   fly launch --no-deploy --ha=false
 #   fly secrets set TURN_URL=... TURN_USER=... TURN_PASS=...
 #   fly deploy
 

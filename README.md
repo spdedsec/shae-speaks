@@ -41,9 +41,10 @@ Minimal, zero-account, WebRTC audio-only calling application engineered for lega
 ├── packages/
 │   └── shared/          # Shared TypeScript REST & WebSocket protocol types
 ├── infrastructure/
-│   ├── Caddyfile        # TLS reverse proxy + ACME cert issuer for Coturn
-│   ├── turnserver.conf  # Hardened Coturn configuration (TLS 1.2+, SSRF deny list)
-│   └── shae-speaks.service # Hardened systemd unit for bare-metal VPS
+│   ├── Caddyfile             # TLS reverse proxy + ACME cert issuer for Coturn
+│   ├── coturn-entrypoint.sh  # Waits for Caddy ACME certs, fixes permissions, drops to nobody
+│   ├── turnserver.conf       # Hardened Coturn configuration (TLS 1.2+, SSRF deny list)
+│   └── shae-speaks.service   # Hardened systemd unit for bare-metal VPS
 ├── scripts/
 │   ├── dev-tunnel.sh    # Local dev server + cloudflared HTTPS quick tunnel
 │   └── deploy-vps.sh    # Pre-flight validation, docker compose up, healthcheck poll
