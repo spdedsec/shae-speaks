@@ -53,6 +53,11 @@ for attempt in $(seq 1 30); do
       healthy=1
       break
     fi
+  else
+    if docker compose exec -T shae-speaks node -e 'fetch("http://127.0.0.1:3000/healthz").then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})' 2>/dev/null; then
+      healthy=1
+      break
+    fi
   fi
   echo "  attempt ${attempt}/30: waiting for service..."
   sleep 2

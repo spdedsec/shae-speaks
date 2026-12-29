@@ -89,4 +89,4 @@ echo "Local server is ready. Starting Cloudflare Quick Tunnel..."
 echo "Open the https://*.trycloudflare.com URL printed below on your iPhone 5s (Safari 12.1)."
 echo ""
 
-cloudflared tunnel --url "http://localhost:${PORT}"
+cloudflared tunnel --url "http://127.0.0.1:${PORT}"
