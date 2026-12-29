@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <title>SHAE SPEAKS — Private Voice</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="app-header">
+        <div class="brand-badge">E2E DTLS-SRTP</div>
+        <h1 class="brand-title">SHAE SPEAKS</h1>
+        <p class="brand-subtitle">Private 1-to-1 Voice Room</p>
+      </header>
+
+      <div id="compat-banner" class="alert alert-warning hidden" role="alert"></div>
+
+      <section id="view-home" class="card view" aria-labelledby="home-heading">
+        <h2 id="home-heading" class="section-title">Start a Private Call</h2>
+        <p class="section-copy">
+          Create an ephemeral voice room and share the link. Rooms hold two people and expire automatically.
+        </p>
+
+        <div id="home-error" class="alert alert-error hidden" role="alert"></div>
+
+        <button id="btn-create" type="button" class="btn btn-primary">
+          Create Private Room
+        </button>
+
+        <div class="divider">
+          <span class="divider-label">or join with invite</span>
+        </div>
+
+        <form id="manual-join-form" class="join-form" novalidate>
+          <label for="join-room-input" class="field-label">Invite Link or Room ID</label>
+          <input
+            id="join-room-input"
+            type="text"
+            class="text-input"
+            placeholder="Paste invite link or room ID"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+          />
+
+          <label for="join-token-input" class="field-label">Access Token (if entering Room ID)</label>
+          <input
+            id="join-token-input"
+            type="text"
+            class="text-input"
+            placeholder="Token from #t=..."
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+          />
+
+          <button id="btn-join-manual" type="submit" class="btn btn-secondary">
+            Join Room
+          </button>
+        </form>
+      </section>
+
+      <section id="view-invite" class="card view hidden" aria-labelledby="invite-heading">
+        <h2 id="invite-heading" class="section-title">Private Voice Invite</h2>
+        <p class="section-copy">
+          Tap below to enable your microphone and audio for this private call.
+        </p>
+
+        <div class="room-pill-row">
+          <span class="room-pill-label">Room</span>
+          <code id="invite-room-id" class="room-pill-value">—</code>
+        </div>
+
+        <div id="invite-error" class="alert alert-error hidden" role="alert"></div>
+
+        <button id="btn-join-invite" type="button" class="btn btn-primary">
+          Join Voice Call
+        </button>
+
+        <button id="btn-invite-home" type="button" class="btn btn-ghost">
+          Back to Home
+        </button>
+      </section>
+
+      <section id="view-call" class="card view hidden" aria-labelledby="call-status">
+        <div class="call-header-row">
+          <div class="status-group">
+            <span id="status-dot" class="status-dot status-waiting" aria-hidden="true"></span>
+            <span id="call-status" class="call-status-text">Waiting for peer...</span>
+          </div>
+          <div id="call-timer" class="call-timer" aria-label="Call duration">00:00</div>
+        </div>
+
+        <div class="room-pill-row">
+          <span class="room-pill-label">Room</span>
+          <code id="call-room-id" class="room-pill-value">—</code>
+        </div>
+
+        <div id="call-error" class="alert alert-error hidden" role="alert"></div>
+
+        <button id="btn-unlock-audio" type="button" class="btn btn-warning hidden">
+          Tap to Enable Sound
+        </button>
+
+        <div id="share-box" class="share-box hidden">
+          <label for="share-url" class="field-label">Share Invite Link</label>
+          <div class="share-input-row">
+            <input
+              id="share-url"
+              type="text"
+              class="text-input share-input"
+              readonly
+              aria-label="Shareable invite link"
+            />
+            <button id="btn-copy" type="button" class="btn btn-secondary btn-copy">
+              Copy
+            </button>
+          </div>
+          <p id="copy-feedback" class="copy-feedback hidden" aria-live="polite"></p>
+        </div>
+
+        <div class="call-controls">
+          <button id="btn-mute" type="button" class="btn btn-secondary btn-control" aria-pressed="false">
+            Mute Mic
+          </button>
+          <button id="btn-hangup" type="button" class="btn btn-danger btn-control">
+            End Call
+          </button>
+        </div>
+      </section>
+
+      <details class="debug-panel">
+        <summary class="debug-summary">Diagnostics</summary>
+        <div id="debug-log" class="debug-log" aria-live="off"></div>
+      </details>
+    </main>
+
+    <audio id="remote-audio" autoplay playsinline></audio>
+    <script src="/app.js"></script>
+  </body>
+</html>
