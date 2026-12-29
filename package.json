@@ -12,7 +12,8 @@
     "build": "npm run build:web && npm run build:server",
     "typecheck": "tsc --noEmit",
     "test:server": "tsx --test 'apps/server/test/**/*.test.ts'",
-    "test": "npm run test:server",
+    "test:web": "tsx --test 'apps/web/test/**/*.test.ts'",
+    "test": "npm run test:server && npm run test:web",
     "dev": "npm run build:web && tsx watch apps/server/src/index.ts",
     "start": "node apps/server/dist/index.js"
   },
