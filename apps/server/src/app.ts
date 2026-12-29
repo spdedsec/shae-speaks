@@ -455,6 +455,13 @@ export async function createRelayServer(
       return;
     }
 
+    if (pathname === "/favicon.ico") {
+      applySecurityHeaders(res, false);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
     if (pathname === "/" || ROOM_PAGE_PATTERN.test(pathname)) {
       await sendStaticFile(res, path.join(webDistDir, "index.html"), "text/html; charset=utf-8");
       return;
@@ -631,6 +638,8 @@ export async function createRelayServer(
 
   await new Promise<void>((resolve, reject) => {
     const onError = (err: Error): void => {
+      clearInterval(heartbeatTimer);
+      clearInterval(sweepTimer);
       server.off("listening", onListening);
       reject(err);
     };

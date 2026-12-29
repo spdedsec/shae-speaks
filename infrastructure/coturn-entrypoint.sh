@@ -42,14 +42,14 @@ if [ "$(id -u)" -eq 0 ]; then
     exec su-exec "$RUN_USER:$RUN_GROUP" turnserver "$@"
   elif command -v gosu >/dev/null 2>&1; then
     exec gosu "$RUN_USER:$RUN_GROUP" turnserver "$@"
-  elif command -v setpriv >/dev/null 2>&1; then
+  elif command -v setpriv >/dev/null 2>&1 && setpriv --help 2>&1 | grep -q -- --reuid; then
     exec setpriv --reuid="$(id -u "$RUN_USER")" --regid="$(id -g "$RUN_USER")" --clear-groups turnserver "$@"
   elif command -v su >/dev/null 2>&1; then
     exec su -s /bin/sh -c 'exec turnserver "$@"' -- "$RUN_USER" turnserver "$@"
   elif command -v chroot >/dev/null 2>&1 && chroot --help 2>&1 | grep -q -- --userspec; then
     exec chroot --userspec="$(id -u "$RUN_USER"):$(id -g "$RUN_USER")" / turnserver "$@"
   else
-    echo "Error: No supported privilege-drop utility (su-exec, gosu, setpriv, su, GNU chroot) available." >&2
+    echo "Error: No supported privilege-drop utility (su-exec, gosu, util-linux setpriv, su, GNU chroot) available." >&2
     exit 1
   fi
 fi
