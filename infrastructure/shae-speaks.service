@@ -1,0 +1,43 @@
+[Unit]
+Description=Shae Speaks WebRTC Signaling & Static Server
+Documentation=https://github.com/spdedsec/shae-speaks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=shae
+Group=shae
+WorkingDirectory=/opt/shae-speaks
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/shae-speaks/.env
+ExecStart=/usr/bin/node /opt/shae-speaks/apps/server/dist/index.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+# Sandboxing & privilege hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Node.js V8 JIT requires writable+executable memory pages
+MemoryDenyWriteExecute=no
+
+[Install]
+WantedBy=multi-user.target

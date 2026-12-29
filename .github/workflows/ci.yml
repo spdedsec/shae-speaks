@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Typecheck, Build, Safari 12 Check, Test & Docker
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build web and server bundles
+        run: npm run build
+
+      - name: Verify Safari 12 web bundle
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const vm = require("node:vm");
+            for (const file of ["apps/web/dist/app.js", "apps/web/dist/index.html", "apps/web/dist/styles.css"]) {
+              if (!fs.existsSync(file)) {
+                throw new Error("Missing build artifact: " + file);
+              }
+              const size = fs.statSync(file).size;
+              if (size === 0) {
+                throw new Error("Empty build artifact: " + file);
+              }
+              console.log(file + ": " + size + " bytes");
+            }
+            const js = fs.readFileSync("apps/web/dist/app.js", "utf8");
+            new vm.Script(js, { filename: "app.js" });
+            if (js.includes("import.meta")) {
+              throw new Error("Safari 12 IIFE bundle must not contain import.meta");
+            }
+            console.log("Safari 12 IIFE bundle verified.");
+          '
+
+      - name: Run server test suite
+        run: npm test
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Docker build check
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: shae-speaks:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify Docker image startup and /healthz
+        run: |
+          docker run -d --name shae-ci-test -p 127.0.0.1:3000:3000 shae-speaks:ci
+          trap 'docker rm -f shae-ci-test >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:3000/healthz; then
+              echo ""
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs shae-ci-test
+          exit 1
