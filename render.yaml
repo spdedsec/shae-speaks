@@ -1,0 +1,39 @@
+# =============================================================================
+# Shae Speaks - Render Blueprint Configuration
+# =============================================================================
+# Persistent Node Web Service supporting long-lived /ws WebSocket signaling.
+# Configure TURN_URL / TURN_USER / TURN_PASS (or TURN_HOST / TURN_SECRET)
+# in the Render Dashboard environment variables after importing this Blueprint.
+
+services:
+  - type: web
+    name: shae-speaks
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node apps/server/dist/index.js
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: STUN_URL
+        value: stun:stun.l.google.com:19302
+      - key: ROOM_TTL_MS
+        value: "3600000"
+      - key: MAX_ROOMS
+        value: "10000"
+      - key: HEARTBEAT_INTERVAL_MS
+        value: "30000"
+      - key: TURN_HOST
+        sync: false
+      - key: TURN_SECRET
+        sync: false
+      - key: TURN_URL
+        sync: false
+      - key: TURN_USER
+        sync: false
+      - key: TURN_PASS
+        sync: false

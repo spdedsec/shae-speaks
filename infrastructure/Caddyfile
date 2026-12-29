@@ -1,0 +1,24 @@
+# =============================================================================
+# Shae Speaks - Caddy v2 Reverse Proxy & ACME Certificate Provisioner
+# =============================================================================
+
+{$DOMAIN:call.example.com} {
+	encode gzip zstd
+
+	# Caddy v2 handles HTTP/1.1 WebSocket Upgrade (/ws) transparently.
+	reverse_proxy shae-speaks:3000 {
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}
+
+# Dedicated TURN hostname so Caddy obtains and renews Let's Encrypt TLS certs
+# shared with Coturn via the `caddy_data` volume.
+{$TURN_DOMAIN:turn.example.com} {
+	respond "TURN active" 200
+}

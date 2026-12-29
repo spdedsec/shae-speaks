@@ -1,0 +1,100 @@
+services:
+  shae-speaks:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: shae-speaks
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Keep internal container port fixed at 3000 to match Caddyfile and HEALTHCHECK
+      PORT: "3000"
+      HOST: "0.0.0.0"
+    ports:
+      # Bind only to loopback so external traffic must terminate TLS at Caddy
+      # while host health checks (scripts/deploy-vps.sh) can reach /healthz.
+      - "127.0.0.1:${PORT:-3000}:3000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/healthz').then(function(r){process.exit(r.ok?0:1)}).catch(function(){process.exit(1)})",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - shae_internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: shae-caddy
+    restart: unless-stopped
+    depends_on:
+      shae-speaks:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:-call.example.com}
+      TURN_DOMAIN: ${TURN_DOMAIN:-turn.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - shae_internal
+
+  coturn:
+    image: coturn/coturn:4.6.2-alpine
+    container_name: shae-coturn
+    restart: unless-stopped
+    user: "0:0"
+    depends_on:
+      - caddy
+    environment:
+      TURN_DOMAIN: ${TURN_DOMAIN:-turn.example.com}
+    # Host networking is strongly recommended on Linux VPS hosts for Coturn:
+    # - Avoids creating ~850 Docker userland proxy NAT rules for UDP 49152-50000
+    # - Avoids double-NAT issues on peer-reflexive / relay ICE candidates
+    # Exposed host ports used by Coturn:
+    #   - 3478/udp, 3478/tcp (STUN / TURN)
+    #   - 5349/tcp           (TURNS over TLS 1.2+)
+    #   - 49152-50000/udp    (WebRTC media relay range)
+    # If you must run on a bridge network instead of host networking, comment out
+    # `network_mode: host` and uncomment `ports:` + `networks:` below.
+    network_mode: host
+    # ports:
+    #   - "3478:3478/udp"
+    #   - "3478:3478/tcp"
+    #   - "5349:5349/tcp"
+    #   - "49152-50000:49152-50000/udp"
+    # networks:
+    #   - shae_internal
+    volumes:
+      - ./infrastructure/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./infrastructure/coturn-entrypoint.sh:/usr/local/bin/coturn-entrypoint.sh:ro
+      - caddy_data:/certs:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/coturn-entrypoint.sh"]
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --realm=${TURN_DOMAIN:-turn.example.com}
+      - --static-auth-secret=${TURN_SECRET:?TURN_SECRET must be set in .env}
+      - --cert=/run/coturn-certs/${TURN_DOMAIN:-turn.example.com}.crt
+      - --pkey=/run/coturn-certs/${TURN_DOMAIN:-turn.example.com}.key
+
+networks:
+  shae_internal:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:
