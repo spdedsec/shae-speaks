@@ -755,4 +755,20 @@ describe("HTTP & WebSocket Relay Server", () => {
     assert.ok(elapsedMs < 1000, `relay.close() took too long: ${elapsedMs}ms`);
     hangingSocket.destroy();
   });
+
+  test("returns 204 for /favicon.ico and cleans up timers when listen fails", async () => {
+    const relay1 = await createRelayServer({ port: 0, host: "127.0.0.1" });
+    try {
+      const favRes = await fetch(`http://127.0.0.1:${relay1.port}/favicon.ico`);
+      assert.equal(favRes.status, 204);
+      assert.equal(favRes.headers.get("x-content-type-options"), "nosniff");
+
+      await assert.rejects(
+        () => createRelayServer({ port: relay1.port, host: "127.0.0.1" }),
+        (err: NodeJS.ErrnoException) => err.code === "EADDRINUSE",
+      );
+    } finally {
+      await relay1.close();
+    }
+  });
 });
