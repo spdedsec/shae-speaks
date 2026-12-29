@@ -1,0 +1,29 @@
+{
+  "name": "shae-speaks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build:web": "esbuild apps/web/src/main.ts --bundle --minify --format=iife --target=safari12 --outfile=apps/web/dist/app.js && cp apps/web/src/index.html apps/web/src/styles.css apps/web/dist/",
+    "build:server": "esbuild apps/server/src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=apps/server/dist/index.js",
+    "build": "npm run build:web && npm run build:server",
+    "typecheck": "tsc --noEmit",
+    "test:server": "tsx --test 'apps/server/test/**/*.test.ts'",
+    "test": "npm run test:server",
+    "dev": "npm run build:web && tsx watch apps/server/src/index.ts",
+    "start": "node apps/server/dist/index.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.12",
+    "esbuild": "^0.24.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
