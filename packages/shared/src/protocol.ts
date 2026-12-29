@@ -16,6 +16,12 @@ export interface CreateRoomResponse {
   expiresAt: number;
 }
 
+export interface ApiErrorResponse {
+  ok: false;
+  code: "ROOM_CAPACITY_REACHED";
+  message: string;
+}
+
 export interface IceServer {
   urls: string | string[];
   username?: string;

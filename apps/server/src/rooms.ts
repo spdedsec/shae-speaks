@@ -3,16 +3,24 @@ import type { SignalErrorCode } from "../../../packages/shared/src/protocol.js";
 
 export const ROOM_TTL_MS = 60 * 60 * 1000; // 1 hour
 export const MAX_PEERS_PER_ROOM = 2;
-
-export interface RoomManagerOptions {
-  roomTtlMs?: number;
-  maxPeersPerRoom?: number;
-  now?: () => number;
-}
+export const DEFAULT_MAX_ROOMS = 10_000;
 
 export interface PeerEntry<TMeta> {
   peerId: string;
   meta: TMeta;
+}
+
+export interface SweptRoom<TMeta> {
+  roomId: string;
+  peers: Array<PeerEntry<TMeta>>;
+}
+
+export interface RoomManagerOptions<TMeta = undefined> {
+  roomTtlMs?: number;
+  maxPeersPerRoom?: number;
+  maxRooms?: number;
+  now?: () => number;
+  onExpired?: (swept: Array<SweptRoom<TMeta>>) => void;
 }
 
 interface RoomRecord<TMeta> {
@@ -23,11 +31,18 @@ interface RoomRecord<TMeta> {
   peers: Map<string, TMeta>;
 }
 
-export interface CreatedRoom {
-  roomId: string;
-  token: string;
-  expiresAt: number;
-}
+export type CreateRoomResult =
+  | {
+      ok: true;
+      roomId: string;
+      token: string;
+      expiresAt: number;
+    }
+  | {
+      ok: false;
+      code: "ROOM_CAPACITY_REACHED";
+      message: string;
+    };
 
 export type JoinRoomResult<TMeta> =
   | {
@@ -49,22 +64,6 @@ export interface LeaveRoomResult<TMeta> {
   remainingPeers: Array<PeerEntry<TMeta>>;
 }
 
-export interface SweptRoom<TMeta> {
-  roomId: string;
-  peers: Array<PeerEntry<TMeta>>;
-}
-
-export function parseRoomTtlMs(raw: string | undefined, fallback = ROOM_TTL_MS): number {
-  if (!raw) {
-    return fallback;
-  }
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return fallback;
-  }
-  return parsed;
-}
-
 function hashToken(token: string): Buffer {
   return crypto.createHash("sha256").update(token, "utf8").digest();
 }
@@ -76,15 +75,33 @@ export class RoomManager<TMeta = undefined> {
   private readonly rooms = new Map<string, RoomRecord<TMeta>>();
   private readonly roomTtlMs: number;
   private readonly maxPeersPerRoom: number;
+  private readonly maxRooms: number;
   private readonly now: () => number;
+  private readonly onExpired?: (swept: Array<SweptRoom<TMeta>>) => void;
 
-  constructor(options: RoomManagerOptions = {}) {
+  constructor(options: RoomManagerOptions<TMeta> = {}) {
     this.roomTtlMs = options.roomTtlMs ?? ROOM_TTL_MS;
     this.maxPeersPerRoom = options.maxPeersPerRoom ?? MAX_PEERS_PER_ROOM;
+    this.maxRooms = options.maxRooms ?? DEFAULT_MAX_ROOMS;
     this.now = options.now ?? (() => Date.now());
+    this.onExpired = options.onExpired;
   }
 
-  createRoom(): CreatedRoom {
+  createRoom(): CreateRoomResult {
+    if (this.rooms.size >= this.maxRooms) {
+      const swept = this.sweepExpired();
+      if (swept.length > 0) {
+        this.onExpired?.(swept);
+      }
+      if (this.rooms.size >= this.maxRooms) {
+        return {
+          ok: false,
+          code: "ROOM_CAPACITY_REACHED",
+          message: "Server room capacity reached",
+        };
+      }
+    }
+
     const roomId = crypto.randomBytes(9).toString("base64url");
     const token = crypto.randomBytes(24).toString("base64url");
     const createdAt = this.now();
@@ -98,7 +115,7 @@ export class RoomManager<TMeta = undefined> {
       peers: new Map<string, TMeta>(),
     });
 
-    return { roomId, token, expiresAt };
+    return { ok: true, roomId, token, expiresAt };
   }
 
   joinRoom(roomId: string, token: string, meta: TMeta): JoinRoomResult<TMeta> {
@@ -119,22 +136,26 @@ export class RoomManager<TMeta = undefined> {
       };
     }
 
-    const currentNow = this.now();
-    if (this.isExpired(room, currentNow)) {
-      this.rooms.delete(roomId);
-      return {
-        ok: false,
-        code: "ROOM_EXPIRED",
-        message: "Room has expired",
-      };
-    }
-
+    // Validate token before expiration check so unauthenticated callers cannot probe expiry state.
     const candidateHash = hashToken(token);
     if (!crypto.timingSafeEqual(candidateHash, room.tokenHash)) {
       return {
         ok: false,
         code: "INVALID_TOKEN",
         message: "Invalid room token",
+      };
+    }
+
+    const currentNow = this.now();
+    if (this.isExpired(room, currentNow)) {
+      // Leave occupied expired rooms intact for sweepExpired() to notify active peers.
+      if (room.peers.size === 0) {
+        this.rooms.delete(roomId);
+      }
+      return {
+        ok: false,
+        code: "ROOM_EXPIRED",
+        message: "Room has expired",
       };
     }
 
@@ -182,7 +203,14 @@ export class RoomManager<TMeta = undefined> {
   }
 
   getRoomCount(): number {
-    return this.rooms.size;
+    const currentNow = this.now();
+    let count = 0;
+    for (const room of this.rooms.values()) {
+      if (!this.isExpired(room, currentNow)) {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   hasRoom(roomId: string): boolean {

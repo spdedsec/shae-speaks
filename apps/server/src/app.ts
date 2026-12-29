@@ -3,8 +3,10 @@ import fsp from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type {
+  ApiErrorResponse,
   ClientSignalMessage,
   CreateRoomResponse,
   HealthResponse,
@@ -13,20 +15,27 @@ import type {
   SessionDescriptionPayload,
   SignalErrorCode,
 } from "../../../packages/shared/src/protocol.js";
+import { parsePositiveInt } from "./env.js";
 import { getIceConfig } from "./ice.js";
-import { parseRoomTtlMs, RoomManager } from "./rooms.js";
+import { DEFAULT_MAX_ROOMS, ROOM_TTL_MS, RoomManager, type SweptRoom } from "./rooms.js";
 
 export const DEFAULT_MAX_WS_PAYLOAD_BYTES = 64 * 1024;
 export const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
 export const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
+export const DEFAULT_CLOSE_GRACE_MS = 250;
+
+const CONTENT_SECURITY_POLICY =
+  "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ws: wss:; media-src 'self' blob: mediastream:; frame-ancestors 'none'";
 
 export interface RelayServerOptions {
   port?: number;
   host?: string;
   webDistDir?: string;
   roomTtlMs?: number;
+  maxRooms?: number;
   heartbeatIntervalMs?: number;
   sweepIntervalMs?: number;
+  closeGracePeriodMs?: number;
   now?: () => number;
   env?: NodeJS.ProcessEnv;
 }
@@ -51,14 +60,6 @@ type ParsedSignalResult =
 
 const ROOM_PAGE_PATTERN = /^\/r\/[A-Za-z0-9_-]+$/;
 
-function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  if (!raw) {
-    return fallback;
-  }
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
 function resolveWebDistDir(explicitDir: string | undefined, env: NodeJS.ProcessEnv): string {
   if (explicitDir) {
     return explicitDir;
@@ -67,7 +68,8 @@ function resolveWebDistDir(explicitDir: string | undefined, env: NodeJS.ProcessE
   if (envDir) {
     return envDir;
   }
-  const relativeDist = path.resolve(import.meta.dirname, "../../apps/web/dist");
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const relativeDist = path.resolve(currentDir, "../../web/dist");
   if (fs.existsSync(relativeDist)) {
     return relativeDist;
   }
@@ -77,6 +79,8 @@ function resolveWebDistDir(explicitDir: string | undefined, env: NodeJS.ProcessE
 function applySecurityHeaders(res: http.ServerResponse, isApi: boolean): void {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
   if (isApi) {
     res.setHeader("Cache-Control", "no-store");
   }
@@ -122,33 +126,61 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function isValidSdpPayload(
+function sanitizeSdpPayload(
   value: unknown,
   expectedType: "offer" | "answer",
-): value is SessionDescriptionPayload {
-  return (
-    isPlainObject(value) &&
-    value.type === expectedType &&
-    typeof value.sdp === "string" &&
-    value.sdp.length > 0
-  );
+): SessionDescriptionPayload | null {
+  if (
+    !isPlainObject(value) ||
+    value.type !== expectedType ||
+    typeof value.sdp !== "string" ||
+    value.sdp.length === 0
+  ) {
+    return null;
+  }
+  return {
+    type: expectedType,
+    sdp: value.sdp,
+  };
 }
 
-function isValidIceCandidatePayload(value: unknown): value is IceCandidatePayload {
+function sanitizeIceCandidatePayload(value: unknown): IceCandidatePayload | null {
   if (!isPlainObject(value) || typeof value.candidate !== "string") {
-    return false;
+    return null;
   }
   if (value.sdpMid !== undefined && value.sdpMid !== null && typeof value.sdpMid !== "string") {
-    return false;
+    return null;
   }
   if (
     value.sdpMLineIndex !== undefined &&
     value.sdpMLineIndex !== null &&
-    typeof value.sdpMLineIndex !== "number"
+    (typeof value.sdpMLineIndex !== "number" ||
+      !Number.isInteger(value.sdpMLineIndex) ||
+      value.sdpMLineIndex < 0)
   ) {
-    return false;
+    return null;
   }
-  return true;
+  if (
+    value.usernameFragment !== undefined &&
+    value.usernameFragment !== null &&
+    typeof value.usernameFragment !== "string"
+  ) {
+    return null;
+  }
+
+  const sanitized: IceCandidatePayload = {
+    candidate: value.candidate,
+  };
+  if (value.sdpMid !== undefined) {
+    sanitized.sdpMid = value.sdpMid;
+  }
+  if (value.sdpMLineIndex !== undefined) {
+    sanitized.sdpMLineIndex = value.sdpMLineIndex;
+  }
+  if (value.usernameFragment !== undefined) {
+    sanitized.usernameFragment = value.usernameFragment;
+  }
+  return sanitized;
 }
 
 function rawDataToString(data: RawData): string {
@@ -210,8 +242,9 @@ function parseClientSignalMessage(data: RawData, isBinary: boolean): ParsedSigna
         },
       };
 
-    case "webrtc:offer":
-      if (!isValidSdpPayload(parsed.sdp, "offer")) {
+    case "webrtc:offer": {
+      const sdp = sanitizeSdpPayload(parsed.sdp, "offer");
+      if (!sdp) {
         return {
           ok: false,
           code: "INVALID_MESSAGE",
@@ -222,12 +255,14 @@ function parseClientSignalMessage(data: RawData, isBinary: boolean): ParsedSigna
         ok: true,
         message: {
           type: "webrtc:offer",
-          sdp: parsed.sdp,
+          sdp,
         },
       };
+    }
 
-    case "webrtc:answer":
-      if (!isValidSdpPayload(parsed.sdp, "answer")) {
+    case "webrtc:answer": {
+      const sdp = sanitizeSdpPayload(parsed.sdp, "answer");
+      if (!sdp) {
         return {
           ok: false,
           code: "INVALID_MESSAGE",
@@ -238,12 +273,14 @@ function parseClientSignalMessage(data: RawData, isBinary: boolean): ParsedSigna
         ok: true,
         message: {
           type: "webrtc:answer",
-          sdp: parsed.sdp,
+          sdp,
         },
       };
+    }
 
-    case "ice:candidate":
-      if (!isValidIceCandidatePayload(parsed.candidate)) {
+    case "ice:candidate": {
+      const candidate = sanitizeIceCandidatePayload(parsed.candidate);
+      if (!candidate) {
         return {
           ok: false,
           code: "INVALID_MESSAGE",
@@ -254,9 +291,10 @@ function parseClientSignalMessage(data: RawData, isBinary: boolean): ParsedSigna
         ok: true,
         message: {
           type: "ice:candidate",
-          candidate: parsed.candidate,
+          candidate,
         },
       };
+    }
 
     default:
       return {
@@ -302,19 +340,42 @@ export async function createRelayServer(
   const host = options.host ?? "0.0.0.0";
   const port = options.port ?? 3000;
   const webDistDir = resolveWebDistDir(options.webDistDir, env);
-  const roomTtlMs = options.roomTtlMs ?? parseRoomTtlMs(env.ROOM_TTL_MS);
+  const roomTtlMs = options.roomTtlMs ?? parsePositiveInt(env.ROOM_TTL_MS, ROOM_TTL_MS);
+  const maxRooms = options.maxRooms ?? parsePositiveInt(env.MAX_ROOMS, DEFAULT_MAX_ROOMS);
   const heartbeatIntervalMs =
     options.heartbeatIntervalMs ??
     parsePositiveInt(env.HEARTBEAT_INTERVAL_MS, DEFAULT_HEARTBEAT_INTERVAL_MS);
   const sweepIntervalMs =
     options.sweepIntervalMs ?? parsePositiveInt(env.SWEEP_INTERVAL_MS, DEFAULT_SWEEP_INTERVAL_MS);
+  const closeGracePeriodMs = options.closeGracePeriodMs ?? DEFAULT_CLOSE_GRACE_MS;
+
+  const sessions = new WeakMap<WebSocket, SocketSession>();
+
+  const evictExpiredRooms = (swept: Array<SweptRoom<WebSocket>>): void => {
+    for (const room of swept) {
+      for (const peer of room.peers) {
+        const session = sessions.get(peer.meta);
+        if (session) {
+          session.roomId = null;
+          session.peerId = null;
+        }
+        sendSignalError(peer.meta, "ROOM_EXPIRED", "Room has expired");
+        if (
+          peer.meta.readyState === WebSocket.OPEN ||
+          peer.meta.readyState === WebSocket.CONNECTING
+        ) {
+          peer.meta.close(1000, "Room expired");
+        }
+      }
+    }
+  };
 
   const roomManager = new RoomManager<WebSocket>({
     roomTtlMs,
+    maxRooms,
     now: options.now,
+    onExpired: evictExpiredRooms,
   });
-
-  const sessions = new WeakMap<WebSocket, SocketSession>();
 
   const server = http.createServer(async (req, res) => {
     const method = req.method ?? "GET";
@@ -347,6 +408,15 @@ export async function createRelayServer(
         return;
       }
       const created = roomManager.createRoom();
+      if (!created.ok) {
+        const errorBody: ApiErrorResponse = {
+          ok: false,
+          code: created.code,
+          message: created.message,
+        };
+        sendJson(res, 503, errorBody);
+        return;
+      }
       const body: CreateRoomResponse = {
         roomId: created.roomId,
         token: created.token,
@@ -399,6 +469,10 @@ export async function createRelayServer(
   });
 
   server.on("upgrade", (req, socket, head) => {
+    socket.on("error", () => {
+      socket.destroy();
+    });
+
     let pathname = "";
     try {
       pathname = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -552,23 +626,7 @@ export async function createRelayServer(
   }, heartbeatIntervalMs);
 
   const sweepTimer = setInterval(() => {
-    const swept = roomManager.sweepExpired();
-    for (const room of swept) {
-      for (const peer of room.peers) {
-        const session = sessions.get(peer.meta);
-        if (session) {
-          session.roomId = null;
-          session.peerId = null;
-        }
-        sendSignalError(peer.meta, "ROOM_EXPIRED", "Room has expired");
-        if (
-          peer.meta.readyState === WebSocket.OPEN ||
-          peer.meta.readyState === WebSocket.CONNECTING
-        ) {
-          peer.meta.close(1000, "Room expired");
-        }
-      }
-    }
+    evictExpiredRooms(roomManager.sweepExpired());
   }, sweepIntervalMs);
 
   await new Promise<void>((resolve, reject) => {
@@ -603,9 +661,20 @@ export async function createRelayServer(
         }
       }
 
-      await new Promise<void>((resolve) => {
-        wss.close(() => resolve());
-      });
+      let graceTimer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          wss.close(() => {
+            if (graceTimer) {
+              clearTimeout(graceTimer);
+            }
+            resolve();
+          });
+        }),
+        new Promise<void>((resolve) => {
+          graceTimer = setTimeout(resolve, closeGracePeriodMs);
+        }),
+      ]);
 
       for (const client of wss.clients) {
         client.terminate();

@@ -1,15 +1,5 @@
 import { createRelayServer } from "./app.js";
-
-function parsePort(raw: string | undefined, fallback = 3000): number {
-  if (!raw) {
-    return fallback;
-  }
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 65535) {
-    return fallback;
-  }
-  return parsed;
-}
+import { parsePort } from "./env.js";
 
 async function main(): Promise<void> {
   const port = parsePort(process.env.PORT, 3000);

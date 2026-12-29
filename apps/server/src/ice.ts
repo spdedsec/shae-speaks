@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { IceConfigResponse, IceServer } from "../../../packages/shared/src/protocol.js";
+import { parsePositiveInt } from "./env.js";
 
 export const DEFAULT_STUN_URL = "stun:stun.l.google.com:19302";
 export const DEFAULT_TURN_TTL_SECONDS = 3600;
@@ -7,17 +8,6 @@ export const DEFAULT_TURN_TTL_SECONDS = 3600;
 function nonEmpty(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : undefined;
-}
-
-export function parseTurnTtlSeconds(raw: string | undefined): number {
-  if (!raw) {
-    return DEFAULT_TURN_TTL_SECONDS;
-  }
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return DEFAULT_TURN_TTL_SECONDS;
-  }
-  return parsed;
 }
 
 /**
@@ -51,7 +41,7 @@ export function getIceServers(
   const turnHost = nonEmpty(env.TURN_HOST);
   const turnSecret = nonEmpty(env.TURN_SECRET);
   if (turnHost && turnSecret) {
-    const ttlSeconds = parseTurnTtlSeconds(env.TURN_TTL_SECONDS);
+    const ttlSeconds = parsePositiveInt(env.TURN_TTL_SECONDS, DEFAULT_TURN_TTL_SECONDS);
     const { username, credential } = createCoturnCredentials(turnSecret, ttlSeconds, nowMs);
     iceServers.push({
       urls: [
@@ -87,7 +77,7 @@ export function getIceConfig(
   if (hasCoturn) {
     return {
       iceServers,
-      ttlSeconds: parseTurnTtlSeconds(env.TURN_TTL_SECONDS),
+      ttlSeconds: parsePositiveInt(env.TURN_TTL_SECONDS, DEFAULT_TURN_TTL_SECONDS),
     };
   }
   return { iceServers };

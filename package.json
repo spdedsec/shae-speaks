@@ -11,7 +11,7 @@
     "build:server": "esbuild apps/server/src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=apps/server/dist/index.js",
     "build": "npm run build:web && npm run build:server",
     "typecheck": "tsc --noEmit",
-    "test:server": "tsx --test apps/server/test/**/*.test.ts",
+    "test:server": "tsx --test 'apps/server/test/**/*.test.ts'",
     "test": "npm run test:server",
     "dev": "npm run build:web && tsx watch apps/server/src/index.ts",
     "start": "node apps/server/dist/index.js"
