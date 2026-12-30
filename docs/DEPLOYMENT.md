@@ -177,11 +177,12 @@ PaaS platforms only expose HTTP/HTTPS (`80`/`443`), so they **cannot** run Cotur
 
 ### Fly.io (`fly.toml`)
 ```bash
-fly launch --no-deploy --ha=false
+fly launch --copy-config --no-deploy --ha=false
 fly secrets set TURN_URL="turn:..." TURN_USER="..." TURN_PASS="..."
-fly deploy
+fly deploy --ha=false
 ```
-> **Important (Single Instance Required):** Always launch with `--ha=false` (or run `fly scale count 1`). `RoomManager` stores active rooms in memory, so `POST /api/rooms` and `/ws` WebSocket signaling connections must hit the exact same single instance.
+> **Important (Single Instance & `--copy-config` Required):** Always pass `--copy-config` so `fly launch` preserves `internal_port = 3000` instead of resetting it to `8080`, and pass `--ha=false` (or run `fly scale count 1`) because `RoomManager` stores active rooms in memory and `POST /api/rooms` + `/ws` must hit the exact same single instance.
+> **Note on Fly.io Trial Accounts:** Accounts without a billing method on file run in Fly Trial mode, which stops machines after 5 minutes of uptime. Add a billing card in Fly.io to keep `min_machines_running = 1` online continuously.
 
 `fly.toml` keeps `min_machines_running = 1` and `auto_stop_machines = "off"` so active rooms and WebSocket signaling connections are never dropped mid-call.
 
