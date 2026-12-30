@@ -657,7 +657,7 @@ function openSignalingSocket(
 ): Promise<void> {
   return new Promise(function (resolve, reject) {
     const protocol = window.location.protocol === "https:" ? "wss://" : "ws://";
-    const wsUrl = protocol + window.location.host + "/ws";
+    const wsUrl = protocol + window.location.host + "/ws?roomId=" + encodeURIComponent(roomId);
     const socket = new WebSocket(wsUrl);
     ws = socket;
     let settled = false;

@@ -171,7 +171,30 @@ If you prefer running Node.js, Caddy, and Coturn directly on the host without Do
 
 ---
 
-## 5. PaaS Deployment (Fly.io & Render)
+## 5. Cloudflare Workers + Durable Objects + Cloudflare TURN (Recommended Free Serverless)
+
+`apps/worker` runs the signaling API, SPA static assets, and per-room `VoiceRoom` SQLite Durable Objects (using WebSocket Hibernation) on Cloudflare Workers Free, paired with Cloudflare Realtime TURN (`turn.cloudflare.com`).
+
+1. Install dependencies & build the Safari 12 frontend:
+   ```bash
+   npm ci
+   npm --prefix apps/worker ci
+   npm run build:web
+   ```
+2. Configure Cloudflare Realtime TURN secrets (`TURN_KEY_ID` and `TURN_KEY_API_TOKEN` from **Cloudflare Dashboard → Realtime → TURN Server**):
+   ```bash
+   cd apps/worker
+   npx wrangler secret put TURN_KEY_ID
+   npx wrangler secret put TURN_KEY_API_TOKEN
+   ```
+3. Deploy:
+   ```bash
+   npm --prefix apps/worker run deploy
+   ```
+
+---
+
+## 6. PaaS Deployment (Fly.io & Render)
 
 PaaS platforms only expose HTTP/HTTPS (`80`/`443`), so they **cannot** run Coturn on UDP ports `3478`/`49152-50000`. Pair your Fly.io or Render signaling server with an external TURN service (either your own Coturn VM via `TURN_HOST` + `TURN_SECRET`, or Cloudflare/Metered via `TURN_URL` + `TURN_USER` + `TURN_PASS`).
 
@@ -193,10 +216,10 @@ fly deploy --ha=false
 
 ---
 
-## 6. Why Stateless Serverless Hosts Cannot Host Shae Speaks
+## 7. Why Stateless Serverless Hosts Cannot Host Shae Speaks
 
 Shae Speaks relies on two stateful primitives inside `apps/server`:
 1. **Long-lived WebSocket connections (`/ws`)** with `30s` ping/pong heartbeats for real-time SDP offer/answer and ICE candidate exchange.
 2. **In-memory `RoomManager`** storing active rooms, SHA-256 token hashes, peer WebSocket handles, and 1-hour expiration timers.
 
-Stateless serverless hosts (such as **Vercel Functions**, **AWS Lambda**, or **Netlify Functions**) spin down request handlers as soon as an HTTP response finishes, do not support persistent bi-directional WebSockets on a shared in-memory process, and would lose all room state between invocations. Always deploy Shae Speaks on a persistent Node.js process (VPS Docker Compose, systemd, Fly.io, or Render).
+Stateless serverless hosts without Durable Objects (such as **Vercel Functions**, **AWS Lambda**, or **Netlify Functions**) spin down request handlers as soon as an HTTP response finishes, do not support persistent bi-directional WebSockets on a shared in-memory process, and would lose all room state between invocations. Deploy either on **Cloudflare Workers + Durable Objects** (`apps/worker`) or on a persistent Node.js process (VPS Docker Compose, systemd, Fly.io, or Render).
