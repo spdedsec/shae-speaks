@@ -59,8 +59,15 @@ jobs:
             console.log("Safari 12 IIFE bundle verified.");
           '
 
-      - name: Run server test suite
+      - name: Run server and web test suites
         run: npm test
+
+      - name: Typecheck, test, and dry-run Cloudflare Worker
+        run: |
+          npm --prefix apps/worker ci
+          npm --prefix apps/worker run typecheck
+          npm --prefix apps/worker test
+          (cd apps/worker && npx wrangler deploy --dry-run)
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
